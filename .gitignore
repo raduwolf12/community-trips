@@ -5,3 +5,4 @@ test-data/
 .DS_Store
 Thumbs.db
 .env
+.trek-dev/

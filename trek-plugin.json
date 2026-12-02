@@ -1,44 +1,28 @@
 {
   "id": "community-trips",
   "name": "Community Trips",
-  "version": "1.0.4",
+  "version": "2.0.0",
   "apiVersion": 1,
   "author": "raduwolf12",
-  "description": "Browse real trips other TREK admins have shared, discuss them, and share your own — reviewed via a GitHub pull request, with a Discussion thread for suggestions.",
+  "description": "Browse real trips other TREK users have shared, import one as your own trip, and share yours through a reviewed GitHub issue. No tokens needed.",
   "type": "page",
   "trek": ">=3.4.0 <6.0.0",
   "nativeModules": false,
   "permissions": [
-    "db:own",
     "http:outbound",
     "http:outbound:raw.githubusercontent.com",
-    "http:outbound:api.github.com",
     "http:outbound:basemaps.cartocdn.com",
-    "db:read:trips"
+    "db:read:trips",
+    "db:create:trips",
+    "db:write:places",
+    "db:write:days",
+    "db:write:itinerary"
   ],
   "requiredAddons": [],
   "pluginDependencies": [],
   "icon": "Users",
   "egress": [
     "raw.githubusercontent.com",
-    "api.github.com",
     "basemaps.cartocdn.com"
-  ],
-  "settings": [
-    {
-      "key": "github_pat",
-      "label": "GitHub personal access token",
-      "input_type": "password",
-      "scope": "user",
-      "required": false,
-      "secret": true,
-      "hint": "Fine-grained PAT scoped to raduwolf12/community-trips with Contents, Pull requests and Discussions write access — set your own token to share a trip or post a suggestion."
-    }
-  ],
-  "actions": [
-    {
-      "key": "test_connection",
-      "label": "Test connection"
-    }
   ]
 }

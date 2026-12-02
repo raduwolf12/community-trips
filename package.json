@@ -1,12 +1,12 @@
 {
   "name": "community-trips",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "commonjs",
   "scripts": {
     "dev": "npx -y trek-plugin-sdk dev",
     "pack": "npx -y trek-plugin-sdk pack",
-    "test": "node --test scripts/trip.test.mjs"
+    "test": "node --test scripts/trip.test.mjs scripts/server.test.js"
   },
   "devDependencies": {
     "playwright": "^1.61.1",
