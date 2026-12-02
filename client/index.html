@@ -880,29 +880,6 @@ body.trek-ui {
     .admin-guide-stats .stat span { display: block; font-size: 10px; font-weight: 600; letter-spacing: 0.05em;
       text-transform: uppercase; color: var(--text-muted); }
     .admin-guide-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; }
-    .market-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border-faint);
-      border-radius: var(--radius-md); margin-bottom: 8px; background: var(--bg-card); }
-    .market-row .market-info { flex: 1; min-width: 0; }
-    .market-row .title { font-size: 14px; font-weight: 600; margin: 0; }
-    .market-row .loc { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 4px; margin-top: 2px; }
-    .market-row .desc { font-size: 12px; color: var(--text-secondary); margin: 4px 0; }
-    .market-row .market-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .market-thumb { width: 48px; height: 48px; border-radius: var(--radius-sm); object-fit: cover; flex-shrink: 0; }
-    .market-thumb--placeholder { display: flex; align-items: center; justify-content: center; background: var(--bg-hover); color: var(--text-faint); }
-    .market-thumb--placeholder svg { width: 20px; height: 20px; }
-    .market-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex-shrink: 0; }
-    .market-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
-    .market-badge--imported { color: var(--text-muted); background: var(--bg-hover); }
-    .market-badge--update { color: var(--warning); background: var(--warning-soft); }
-    .market-bulk-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
-    .trip-comment { display: flex; gap: 10px; margin-bottom: 12px; }
-    .trip-comment-avatar { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: flex;
-      align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 700; margin-top: 1px; }
-    .trip-comment-body { flex: 1; min-width: 0; }
-    .trip-comment-meta { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-    .trip-comment-meta strong { font-size: 13px; }
-    .trip-comment-meta .when { font-size: 11px; color: var(--text-muted); }
-    .trip-comment-text { font-size: 13px; margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
 
     /* ---- Trip detail: full-bleed hero + split content/map layout ---- */
     .trip-detail { margin: -20px -24px -40px; }
@@ -1045,8 +1022,6 @@ body.trek-ui {
       .admin-guide-stats { flex-wrap: wrap; row-gap: 8px; }
       .admin-guide-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
 
-      .market-row { flex-wrap: wrap; }
-      .market-actions { flex-direction: row; width: 100%; justify-content: flex-end; margin-top: 4px; }
       #marketplaceFilterRow { flex-wrap: wrap; }
       #marketplaceFilterRow > * { flex: 1 1 100% !important; }
 
@@ -1904,23 +1879,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
       a.addEventListener('click', function (e) { e.preventDefault(); trek.openExternal(a.getAttribute('href')); });
     });
   }
-  // Coarse "2h ago" / "3d ago" style relative time for suggestion timestamps — GitHub's
-  // createdAt is always a valid ISO string here, so no parse-failure fallback is needed.
-  function timeAgo(iso) {
-    var diffMs = Date.now() - new Date(iso).getTime();
-    var mins = Math.floor(diffMs / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return mins + 'm ago';
-    var hours = Math.floor(mins / 60);
-    if (hours < 24) return hours + 'h ago';
-    var days = Math.floor(hours / 24);
-    if (days < 30) return days + 'd ago';
-    var months = Math.floor(days / 30);
-    if (months < 12) return months + 'mo ago';
-    return Math.floor(months / 12) + 'y ago';
-  }
-
+  var REPO_URL = 'https://github.com/raduwolf12/community-trips';
   var MARKETPLACE_BASE = 'https://raw.githubusercontent.com/raduwolf12/community-trips/main/marketplace/';
+  // GitHub refuses very long URLs. Below this the trip JSON is pre-filled into the issue form;
+  // above it the user pastes what Copy put on the clipboard.
+  var MAX_PREFILL_URL = 7000;
 
   var modalRoot = document.getElementById('modalRoot');
   var contentEl = document.getElementById('content');
@@ -1929,11 +1892,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
   var topbarEl = document.querySelector('.topbar');
 
   var state = {
-    isAdmin: false,
-    hasGithubPat: false,
-    trips: null,       // Community Trips index.json entries, fetched once per page session
+    trips: null,  // Community Trips index.json entries, fetched once per page session
     search: '',
-    myImports: null,   // this user's locally-imported drafts
   };
 
   function api(sub, opts) {
@@ -1943,11 +1903,13 @@ svg.leaflet-image-layer.leaflet-interactive path {
     });
   }
   function closeModal() { modalRoot.innerHTML = ''; }
+  function onBackdrop(id) {
+    document.getElementById(id).addEventListener('click', function (e) { if (e.target.id === id) closeModal(); });
+  }
 
   function marketplaceEntryKey(e) { return e.id != null ? String(e.id) : e.file; }
 
-  // Public, keyless read of the marketplace repo's own JSON — no server round trip, matching the
-  // same pattern Featured Guides' own marketplace list already uses.
+  // Public, keyless read of the marketplace repo's JSON — no server round trip.
   function fetchMarketplaceJson(path, label) {
     return fetch(MARKETPLACE_BASE + path + '?_=' + Date.now())
       .then(function (res) {
@@ -1960,15 +1922,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
     var all = state.trips || [];
     var q = state.search.trim().toLowerCase();
     if (!q) return all;
-    return all.filter(function (e) { return (e.title + ' ' + (e.location || '')).toLowerCase().indexOf(q) !== -1; });
+    return all.filter(function (e) { return (e.title + ' ' + (e.location || '') + ' ' + (e.author || '')).toLowerCase().indexOf(q) !== -1; });
   }
 
   function render() {
-    adminToggleEl.innerHTML = state.isAdmin
-      ? '<button class="trek-btn trek-btn--secondary" id="shareTripBtn" type="button">' + ICONS.upload + ' Share a trip</button>'
-      : '';
-    var shareBtn = document.getElementById('shareTripBtn');
-    if (shareBtn) shareBtn.addEventListener('click', openShareTripModal);
+    adminToggleEl.innerHTML = '<button class="trek-btn trek-btn--secondary" id="shareTripBtn" type="button">' + ICONS.upload + ' Share a trip</button>';
+    document.getElementById('shareTripBtn').addEventListener('click', openShareTripModal);
 
     searchRowEl.innerHTML =
       '<input type="text" id="searchInput" class="trek-input search-input" placeholder="Search community trips…" value="' + esc(state.search) + '">';
@@ -1999,9 +1958,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       : 'background-image:' + gradientFor(marketplaceEntryKey(e));
   }
 
-  // The first (most recently shared) trip gets a big hero banner instead of a grid tile — only
-  // while browsing the unfiltered list, so a search result set is just a plain, scannable grid
-  // rather than promoting whichever match happens to sort first.
+  // The most recently shared trip gets a hero banner, but only in the unfiltered list.
   function heroHtml(e) {
     var key = marketplaceEntryKey(e);
     var badge = tripBadge(e);
@@ -2013,7 +1970,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
         (e.location ? '<div class="loc">' + ICONS.pin + esc(e.location) + '</div>' : '') +
         (e.description ? '<p>' + esc(e.description).slice(0, 220) + '</p>' : '') +
         '<div class="btn-row" style="margin-top:16px" onclick="event.stopPropagation()">' +
-          '<button class="trek-btn trek-btn--secondary" data-view-key="' + esc(key) + '" type="button">' + ICONS.eye + ' View & suggestions</button>' +
+          '<button class="trek-btn trek-btn--secondary" data-view-key="' + esc(key) + '" type="button">' + ICONS.eye + ' View</button>' +
           '<button class="trek-btn trek-btn--primary" data-import-key="' + esc(key) + '" type="button">' + ICONS.plus + ' Import</button>' +
         '</div>' +
       '</div>' +
@@ -2037,7 +1994,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
           (e.author ? '<span class="trek-chip" style="font-size:10px;padding:2px 8px">by ' + esc(e.author) + '</span>' : '') +
         '</div>' +
         '<div class="btn-row" style="margin-top:10px" onclick="event.stopPropagation()">' +
-          '<button class="icon-btn" data-view-key="' + esc(key) + '" type="button" title="View trip and suggestions" aria-label="View “' + esc(e.title || 'Untitled') + '”">' + ICONS.eye + '</button>' +
+          '<button class="icon-btn" data-view-key="' + esc(key) + '" type="button" title="View trip" aria-label="View “' + esc(e.title || 'Untitled') + '”">' + ICONS.eye + '</button>' +
           '<button class="trek-btn trek-btn--primary" data-import-key="' + esc(key) + '" type="button" style="flex:1">' + ICONS.plus + ' Import</button>' +
         '</div>' +
       '</div>' +
@@ -2046,107 +2003,107 @@ svg.leaflet-image-layer.leaflet-interactive path {
 
   function renderList() {
     var entries = visibleTrips();
-    var listHtml;
     if (!state.trips.length) {
-      listHtml = '<div class="empty">' + ICONS.compass + '<div>No community trips shared yet — be the first with <strong>Share a trip</strong> above.</div></div>';
+      contentEl.innerHTML = '<div class="empty">' + ICONS.compass + '<div>No community trips shared yet — be the first with <strong>Share a trip</strong> above.</div></div>';
     } else if (!entries.length) {
-      listHtml = '<div class="trek-muted">No shared trips match your search.</div>';
+      contentEl.innerHTML = '<div class="trek-muted">No shared trips match your search.</div>';
     } else if (!state.search.trim()) {
-      var hero = entries[0];
       var rest = entries.slice(1);
-      listHtml = heroHtml(hero) +
-        (rest.length ? '<div class="grid">' + rest.map(tripCardHtml).join('') + '</div>' : '');
+      contentEl.innerHTML = heroHtml(entries[0]) + (rest.length ? '<div class="grid">' + rest.map(tripCardHtml).join('') + '</div>' : '');
     } else {
-      listHtml = '<div class="grid">' + entries.map(tripCardHtml).join('') + '</div>';
+      contentEl.innerHTML = '<div class="grid">' + entries.map(tripCardHtml).join('') + '</div>';
     }
 
-    var importsHtml = '';
-    if (state.myImports && state.myImports.length) {
-      importsHtml =
-        '<h4 style="margin:28px 0 10px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted)">My imported trips</h4>' +
-        state.myImports.map(function (t) {
-          return '<div class="market-row">' +
-            '<div class="market-thumb market-thumb--placeholder" style="background-image:' + gradientFor(t.slug || t.id) + ';color:#fff">' + ICONS.compass + '</div>' +
-            '<div class="market-info">' +
-              '<p class="title">' + esc(t.title) + '</p>' +
-              (t.location ? '<div class="loc">' + ICONS.pin + esc(t.location) + '</div>' : '') +
-            '</div>' +
-            '<div class="market-actions">' +
-              '<button class="icon-btn" data-view-import="' + t.id + '" type="button" title="View itinerary">' + ICONS.eye + '</button>' +
-              '<button class="icon-btn icon-btn--danger" data-delete-import="' + t.id + '" type="button" title="Remove">' + ICONS.trash + '</button>' +
-            '</div>' +
-          '</div>';
-        }).join('');
+    function entryFor(btn, attr) {
+      return entries.find(function (e) { return marketplaceEntryKey(e) === btn.getAttribute(attr); });
     }
-
-    contentEl.innerHTML = listHtml + importsHtml;
-
     contentEl.querySelectorAll('[data-view-key]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var entry = entries.find(function (e) { return marketplaceEntryKey(e) === btn.getAttribute('data-view-key'); });
-        showTripDetail(entry);
-      });
+      btn.addEventListener('click', function () { showTripDetail(entryFor(btn, 'data-view-key')); });
     });
     contentEl.querySelectorAll('button[data-import-key]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var entry = entries.find(function (e) { return marketplaceEntryKey(e) === btn.getAttribute('data-import-key'); });
-        importTrip(entry, btn);
-      });
+      btn.addEventListener('click', function () { openImportModal(entryFor(btn, 'data-import-key')); });
     });
-    contentEl.querySelectorAll('button[data-view-import]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = Number(btn.getAttribute('data-view-import'));
-        var t = (state.myImports || []).find(function (x) { return x.id === id; });
-        if (t) openImportedTripModal(t);
-      });
-    });
-    contentEl.querySelectorAll('button[data-delete-import]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = Number(btn.getAttribute('data-delete-import'));
-        trek.confirm({ title: 'Remove this trip?', message: 'This only removes your local copy — nothing on GitHub changes.', danger: true, confirmLabel: 'Remove' })
-          .then(function (ok) {
-            if (!ok) return;
-            api('/trip/imports?id=' + id, { method: 'DELETE' }).then(function () {
-              state.myImports = state.myImports.filter(function (x) { return x.id !== id; });
-              renderList();
-            });
-          });
-      });
-    });
+  }
 
-    if (state.myImports == null) {
-      api('/trip/imports').then(function (d) { state.myImports = d.imports || []; renderList(); }).catch(function () {});
+  function todayISO() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // ---------------- Import: community trip -> a real TREK trip ----------------
+  // The server adds one batch of places per call (rate limits + route timeout), so this loops
+  // with the returned tripId/offset. A failure mid-way keeps both, and Retry resumes there
+  // instead of creating a second trip.
+  function openImportModal(entry) {
+    if (!entry) return;
+    var progress = { tripId: null, offset: 0 };
+    var span = entry.days ? entry.days + (entry.days === 1 ? ' day' : ' days') : null;
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop" id="impBackdrop"><div class="modal">' +
+        '<h3>Import “' + esc(entry.title || 'Trip') + '”</h3>' +
+        '<p class="trek-muted" style="margin:0 0 14px">Creates a new trip in your TREK with ' +
+          esc(entry.placeCount != null ? entry.placeCount + ' places' : 'its places') + (span ? ' over ' + esc(span) : '') +
+          ', laid out day by day. You can edit it like any other trip afterwards.</p>' +
+        '<label class="field-label" for="impStart">Start date</label>' +
+        '<input type="date" id="impStart" class="trek-input" value="' + todayISO() + '" style="width:100%">' +
+        '<div id="impProgress" style="display:none;margin-top:14px">' +
+          '<div style="height:6px;border-radius:3px;background:var(--border-faint);overflow:hidden">' +
+            '<div id="impBar" style="height:100%;width:0;background:var(--accent,#0d9488);transition:width .2s"></div>' +
+          '</div>' +
+          '<div class="trek-muted" id="impStatus" style="font-size:12px;margin-top:6px"></div>' +
+        '</div>' +
+        '<div class="btn-row" style="margin-top:16px;justify-content:flex-end">' +
+          '<button class="trek-btn trek-btn--secondary" id="impCancel" type="button">Cancel</button>' +
+          '<button class="trek-btn trek-btn--primary" id="impGo" type="button">' + ICONS.plus + ' Import</button>' +
+        '</div>' +
+      '</div></div>';
+    onBackdrop('impBackdrop');
+    document.getElementById('impCancel').addEventListener('click', closeModal);
+    var go = document.getElementById('impGo');
+    var startInput = document.getElementById('impStart');
+    var bar = document.getElementById('impBar');
+    var statusEl = document.getElementById('impStatus');
+    var failed = 0;
+
+    function step() {
+      return trek.invoke('/trip/import', {
+        method: 'POST',
+        body: { slug: marketplaceEntryKey(entry), startDate: startInput.value, tripId: progress.tripId, offset: progress.offset },
+      }).then(function (d) {
+        progress.tripId = d.tripId;
+        progress.offset = d.completed;
+        failed += d.failed || 0;
+        bar.style.width = Math.round((d.completed / d.total) * 100) + '%';
+        statusEl.textContent = 'Added ' + d.completed + ' of ' + d.total + ' places…';
+        return d.done ? d : step();
+      });
     }
-  }
 
-  // Fetches a trip's full JSON straight from GitHub (public, keyless) and stores a local,
-  // read-only draft copy of it — same "lands as a Draft" behavior the old Featured-Guides-hosted
-  // import had, just kept here as a lightweight itinerary viewer instead of a full guide editor.
-  function importTrip(entry, btn) {
-    btn.textContent = 'Importing…'; btn.disabled = true;
-    fetchMarketplaceJson(entry.file, entry.title)
-      .then(function (payload) {
-        return api('/trip/import', {
-          method: 'POST',
-          body: {
-            slug: marketplaceEntryKey(entry), title: payload.guide.title || entry.title,
-            location: payload.guide.location || entry.location || null,
-            blocks: Array.isArray(payload.blocks) ? payload.blocks : [],
-            sourceUpdatedAt: entry.updatedAt || null,
-          },
+    go.addEventListener('click', function () {
+      if (!startInput.value) { trek.notify('error', 'Pick a start date first.'); return; }
+      go.disabled = true;
+      startInput.disabled = true;
+      document.getElementById('impProgress').style.display = '';
+      step()
+        .then(function () {
+          statusEl.textContent = failed ? 'Done, but ' + failed + ' place' + (failed === 1 ? '' : 's') + ' could not be added.' : 'Done.';
+          go.disabled = false;
+          go.textContent = 'Open trip';
+          var tripId = progress.tripId;
+          go.replaceWith(go.cloneNode(true));
+          document.getElementById('impGo').addEventListener('click', function () { closeModal(); trek.navigate('/trips/' + tripId); });
+          document.getElementById('impCancel').textContent = 'Close';
+        })
+        .catch(function (e) {
+          statusEl.textContent = (e && e.message) || 'Import failed.';
+          if (progress.tripId) statusEl.textContent += ' The trip was created; Retry adds the remaining places.';
+          go.disabled = false;
+          go.textContent = 'Retry';
         });
-      })
-      .then(function () {
-        trek.notify('success', 'Imported "' + entry.title + '" — see it under "My imported trips" below.');
-        state.myImports = null; // refetch
-        renderList();
-      })
-      .catch(function (e) { trek.notify('error', (e && e.message) || 'Could not import that trip.'); })
-      .then(function () { btn.innerHTML = ICONS.plus + ' Import'; btn.disabled = false; });
+    });
   }
 
-  // Groups a flat block list into {introBlocks, days[]} — same grouping logic the trip detail
-  // modal below uses, extracted so the read-only "My imported trips" viewer can reuse it too.
+  // Groups a flat block list into {introBlocks, days[]} for the itinerary views.
   function groupTripBlocks(blocks) {
     var introBlocks = [];
     var days = [];
@@ -2156,9 +2113,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
         currentDay = { title: (b.data && b.data.title) || null, dayNumber: b.data && b.data.dayNumber, places: [] };
         days.push(currentDay);
       } else if (b.type === 'place' || b.type === 'activity') {
-        var target = currentDay || (days.length ? days[days.length - 1] : null);
-        if (target) target.places.push(b.data || {});
-        else { if (!days.length || days[0].dayNumber != null) days.unshift({ title: null, dayNumber: null, places: [] }); days[0].places.push(b.data || {}); }
+        if (!currentDay) { currentDay = { title: null, dayNumber: null, places: [] }; days.push(currentDay); }
+        currentDay.places.push(b.data || {});
+      } else if (b.type === 'heading' && days.length) {
+        // A heading after the days ("More places") starts the unscheduled group.
+        currentDay = null;
       } else if (b.type === 'heading' || b.type === 'body') {
         introBlocks.push(b);
       }
@@ -2166,62 +2125,29 @@ svg.leaflet-image-layer.leaflet-interactive path {
     return { introBlocks: introBlocks, days: days };
   }
 
-  function itineraryHtml(introBlocks, days) {
+  function placeRowsHtml(places, descLimit) {
+    return places.map(function (p) {
+      return '<div style="padding:8px 0;border-bottom:1px solid var(--border-faint)">' +
+        '<strong>' + esc(p.name || 'Untitled') + '</strong> ' + categoryChipHtml(p.category) +
+        (p.address ? '<div class="trek-muted" style="font-size:12px">' + esc(p.address) + '</div>' : '') +
+        (p.description ? '<div style="font-size:13px;margin-top:2px">' + esc(String(p.description).slice(0, descLimit)) + '</div>' : '') +
+      '</div>';
+    }).join('');
+  }
+  function detailItineraryHtml(days, descLimit) {
+    return days.map(function (d) {
+      var heading = d.dayNumber != null ? 'Day ' + d.dayNumber + (d.title ? ': ' + esc(d.title) : '') : (days.length > 1 ? 'More places' : '');
+      return (heading ? '<div style="font-weight:600;margin:14px 0 6px">' + heading + '</div>' : '') + placeRowsHtml(d.places, descLimit || 240);
+    }).join('');
+  }
+  function introHtml(introBlocks) {
     return introBlocks.map(function (b) {
       return b.type === 'heading'
         ? '<div style="font-weight:600;margin:10px 0 4px">' + esc((b.data && b.data.text) || '') + '</div>'
         : '<p class="trek-muted" style="margin:2px 0">' + esc((b.data && b.data.text) || '') + '</p>';
-    }).join('') +
-    '<div style="max-height:280px;overflow:auto;margin-top:6px">' +
-      days.map(function (d) {
-        var heading = d.dayNumber != null ? 'Day ' + d.dayNumber + (d.title ? ': ' + esc(d.title) : '') : (days.length > 1 ? 'Unscheduled' : '');
-        return (heading ? '<div style="font-weight:600;margin:10px 0 4px">' + heading + '</div>' : '') +
-          d.places.map(function (p) {
-            return '<div style="padding:6px 0;border-bottom:1px solid var(--border-faint)">' +
-              '<strong>' + esc(p.name || 'Untitled') + '</strong> ' + categoryChipHtml(p.category) +
-              (p.address ? '<div class="trek-muted" style="font-size:12px">' + esc(p.address) + '</div>' : '') +
-              (p.description ? '<div style="font-size:13px;margin-top:2px">' + esc(p.description).slice(0, 200) + '</div>' : '') +
-            '</div>';
-          }).join('');
-      }).join('') +
-    '</div>';
-  }
-
-  // Read-only view of one of your own locally-imported drafts — no editing, no publishing;
-  // these are pulled-in copies of someone else's trip, not authored content.
-  function openImportedTripModal(t) {
-    var grouped = groupTripBlocks(t.blocks);
-    modalRoot.innerHTML =
-      '<div class="modal-backdrop" id="itBackdrop"><div class="modal" style="max-width:600px">' +
-        '<h3>' + esc(t.title) + '</h3>' +
-        (t.location ? '<div class="loc">' + ICONS.pin + esc(t.location) + '</div>' : '') +
-        '<div style="margin-top:10px">' + itineraryHtml(grouped.introBlocks, grouped.days) + '</div>' +
-        '<div class="btn-row" style="margin-top:14px;justify-content:flex-end">' +
-          '<button class="trek-btn trek-btn--secondary" id="itClose" type="button">Close</button>' +
-        '</div>' +
-      '</div></div>';
-    document.getElementById('itBackdrop').addEventListener('click', function (e) { if (e.target.id === 'itBackdrop') closeModal(); });
-    document.getElementById('itClose').addEventListener('click', closeModal);
-  }
-
-  // ---------------- Trip detail: full-bleed hero + map + Suggestions ----------------
-  // A full in-plugin page (not a modal) — swaps out the browse list's topbar/search while
-  // active; backToList() below restores them from the still-cached state.trips.
-  function detailItineraryHtml(days) {
-    return days.map(function (d) {
-      var heading = d.dayNumber != null ? 'Day ' + d.dayNumber + (d.title ? ': ' + esc(d.title) : '') : (days.length > 1 ? 'Unscheduled' : '');
-      return (heading ? '<div style="font-weight:600;margin:14px 0 6px">' + heading + '</div>' : '') +
-        d.places.map(function (p) {
-          return '<div style="padding:8px 0;border-bottom:1px solid var(--border-faint)">' +
-            '<strong>' + esc(p.name || 'Untitled') + '</strong> ' + categoryChipHtml(p.category) +
-            (p.address ? '<div class="trek-muted" style="font-size:12px">' + esc(p.address) + '</div>' : '') +
-            (p.description ? '<div style="font-size:13px;margin-top:2px">' + esc(p.description).slice(0, 240) + '</div>' : '') +
-          '</div>';
-        }).join('');
     }).join('');
   }
-  // Real per-category counts from this trip's own places — not a fabricated "Deluxe" tier or
-  // any field this data model doesn't have.
+  // Real per-category counts from this trip's own places.
   function categoryStatsHtml(days) {
     var counts = {};
     days.forEach(function (d) { d.places.forEach(function (p) {
@@ -2237,6 +2163,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
     }).join('') + '</div>';
   }
 
+  // ---------------- Trip detail: hero + itinerary + map + discussion link ----------------
+  // A full in-plugin page that swaps out the list's topbar/search; backToList restores them.
   function showTripDetail(entry) {
     if (!entry) return;
     closeModal();
@@ -2258,9 +2186,6 @@ svg.leaflet-image-layer.leaflet-interactive path {
             '</div>' +
             '<div class="btn-row" onclick="event.stopPropagation()">' +
               '<button class="trek-btn trek-btn--primary" id="tdImport" type="button">' + ICONS.plus + ' Import</button>' +
-              (entry.discussionUrl
-                ? '<button class="trek-btn trek-btn--secondary" id="tdViewOnGithub" type="button">' + ICONS.upload + ' Open on GitHub</button>'
-                : '') +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -2275,55 +2200,41 @@ svg.leaflet-image-layer.leaflet-interactive path {
               '<h3>Map</h3><div class="guide-map" id="tdMap"></div>' +
             '</div>' +
             '<div class="trip-detail-section">' +
-              '<h3 style="display:flex;align-items:center;gap:6px">' + ICONS.message + ' <span id="tdCommentCount">Suggestions</span></h3>' +
-              '<div id="tdComments" class="trek-muted">Loading…</div>' +
-              '<div class="btn-row" style="margin-top:12px;align-items:flex-start">' +
-                '<div style="flex:1">' +
-                  '<input type="text" id="tdSuggestionInput" class="trek-input" placeholder="Leave a comment…" maxlength="2000" style="width:100%">' +
-                  '<div class="trek-muted" id="tdSuggestionCounter" style="font-size:11px;text-align:right;margin-top:2px">2000 left</div>' +
-                '</div>' +
-                '<button class="trek-btn trek-btn--primary" id="tdSuggestionPost" type="button">Leave a comment</button>' +
-              '</div>' +
+              '<h3 style="display:flex;align-items:center;gap:6px">' + ICONS.message + ' Suggestions</h3>' +
+              (entry.discussionUrl
+                ? '<p class="trek-muted" style="margin:0 0 12px">Been here, or planning to go? Suggestions for this trip are collected in its GitHub discussion.</p>' +
+                  '<button class="trek-btn trek-btn--secondary" id="tdDiscuss" type="button">' + ICONS.message + ' Discuss on GitHub</button>'
+                : '<p class="trek-muted" style="margin:0">The discussion for this trip opens once it is published.</p>') +
             '</div>' +
           '</div>' +
         '</div>' +
       '</div>';
 
     document.getElementById('tdBack').addEventListener('click', backToList);
-    document.getElementById('tdImport').addEventListener('click', function () { importTrip(entry, document.getElementById('tdImport')); });
+    document.getElementById('tdImport').addEventListener('click', function () { openImportModal(entry); });
     if (entry.discussionUrl) {
-      document.getElementById('tdViewOnGithub').addEventListener('click', function () { trek.openExternal(entry.discussionUrl); });
+      // The sandbox has no allow-popups; only the host can open a new tab.
+      document.getElementById('tdDiscuss').addEventListener('click', function () { trek.openExternal(entry.discussionUrl); });
     }
-    var suggestionInput = document.getElementById('tdSuggestionInput');
-    var suggestionCounter = document.getElementById('tdSuggestionCounter');
-    suggestionInput.addEventListener('input', function () {
-      suggestionCounter.textContent = (2000 - suggestionInput.value.length) + ' left';
-    });
-    suggestionInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); document.getElementById('tdSuggestionPost').click(); }
-    });
 
-    // ---- Overview + stats + itinerary + map ----
     fetchMarketplaceJson(entry.file, entry.title)
       .then(function (payload) {
-        var blocks = Array.isArray(payload.blocks) ? payload.blocks : [];
-        var grouped = groupTripBlocks(blocks);
+        var grouped = groupTripBlocks(Array.isArray(payload.blocks) ? payload.blocks : []);
         var allPlaces = [].concat.apply([], grouped.days.map(function (d) { return d.places; }));
 
         document.getElementById('tdOverview').innerHTML =
-          '<h3>Overview</h3><p>' + esc(payload.guide.description || (entry.title + (entry.location ? ' — a community-shared trip in ' + entry.location + '.' : ' — a community-shared trip.'))).slice(0, 500) + '</p>';
+          '<h3>Overview</h3><p>' + esc(String(payload.guide.description || (entry.title + (entry.location ? ' — a community-shared trip in ' + entry.location + '.' : ' — a community-shared trip.'))).slice(0, 500)) + '</p>' +
+          introHtml(grouped.introBlocks);
 
         var statsHtml = categoryStatsHtml(grouped.days);
         if (statsHtml) {
           document.getElementById('tdStats').innerHTML = statsHtml;
           document.getElementById('tdStatsSection').style.display = '';
         }
-
         if (grouped.days.length) {
           document.getElementById('tdItinerary').innerHTML = detailItineraryHtml(grouped.days);
           document.getElementById('tdItinerarySection').style.display = '';
         }
-
         var places = mappablePlaces(allPlaces);
         if (places.length) {
           document.getElementById('tdMapSection').style.display = '';
@@ -2333,59 +2244,6 @@ svg.leaflet-image-layer.leaflet-interactive path {
       .catch(function (e) {
         document.getElementById('tdOverview').innerHTML = '<div class="trek-muted">' + esc(e.message || "Could not load this trip's itinerary.") + '</div>';
       });
-
-    // ---- Suggestions ----
-    var commentsEl = document.getElementById('tdComments');
-    var countEl = document.getElementById('tdCommentCount');
-    var tripComments = [];
-    function renderTripComments() {
-      countEl.textContent = 'Suggestions' + (tripComments.length ? ' (' + tripComments.length + ')' : '');
-      if (!tripComments.length) { commentsEl.innerHTML = '<div class="trek-muted">No suggestions yet — be the first.</div>'; return; }
-      commentsEl.innerHTML = tripComments.map(function (c) {
-        var name = c.author || 'someone';
-        return '<div class="trip-comment">' +
-          '<div class="trip-comment-avatar" style="background:' + gradientFor(name) + '">' + esc(name.slice(0, 1).toUpperCase()) + '</div>' +
-          '<div class="trip-comment-body">' +
-            '<div class="trip-comment-meta"><strong>' + esc(name) + '</strong>' +
-              (c.createdAt ? '<span class="when">' + esc(timeAgo(c.createdAt)) + '</span>' : '') +
-            '</div>' +
-            '<div class="trip-comment-text">' + esc(c.body) + '</div>' +
-          '</div>' +
-        '</div>';
-      }).join('');
-    }
-    if (!entry.discussionUrl) {
-      commentsEl.innerHTML = '<div class="trek-muted">This trip has no linked suggestions thread.</div>';
-      document.getElementById('tdSuggestionInput').disabled = true;
-      document.getElementById('tdSuggestionPost').disabled = true;
-    } else {
-      api('/marketplace/trip-comments?discussionUrl=' + encodeURIComponent(entry.discussionUrl))
-        .then(function (d) {
-          if (d.needsToken) {
-            commentsEl.innerHTML = '<div class="trek-muted">Set a GitHub personal access token in this plugin\'s settings to read and post suggestions.</div>';
-            return;
-          }
-          tripComments = d.comments || [];
-          renderTripComments();
-        })
-        .catch(function () { commentsEl.textContent = 'Could not load suggestions.'; });
-
-      document.getElementById('tdSuggestionPost').addEventListener('click', function () {
-        var input = document.getElementById('tdSuggestionInput');
-        var body = input.value.trim();
-        if (!body) return;
-        this.disabled = true;
-        api('/marketplace/trip-comments', { method: 'POST', body: { discussionUrl: entry.discussionUrl, body: body } })
-          .then(function (d) {
-            tripComments.push(d);
-            renderTripComments();
-            input.value = '';
-            suggestionCounter.textContent = '2000 left';
-          })
-          .catch(function (e) { trek.notify('error', (e && e.message) || 'Could not post that suggestion.'); })
-          .then(function () { document.getElementById('tdSuggestionPost').disabled = false; });
-      });
-    }
   }
 
   function backToList() {
@@ -2395,190 +2253,115 @@ svg.leaflet-image-layer.leaflet-interactive path {
     render();
   }
 
-  // ---------------- Share one of your own trips ----------------
+  // ---------------- Share: review, copy, then submit on GitHub ----------------
   function openShareTripModal() {
     modalRoot.innerHTML =
-      '<div class="modal-backdrop" id="backdrop">' +
-        '<div class="modal">' +
-          '<h3>Share a trip to Community Trips</h3>' +
-          '<p class="trek-muted" style="margin:0 0 14px">' +
-            'Opens a pull request against the marketplace repo with this trip\'s places and days, ' +
-            'plus a Discussion thread for suggestions. Needs a GitHub personal access token set in ' +
-            'this plugin\'s settings first.' +
-          '</p>' +
-          '<div id="shareTripList" class="trek-muted">Loading your trips…</div>' +
-          '<div class="btn-row" style="margin-top:14px;justify-content:flex-end">' +
-            '<button class="trek-btn trek-btn--secondary" id="stCancel" type="button">Cancel</button>' +
-          '</div>' +
+      '<div class="modal-backdrop" id="backdrop"><div class="modal">' +
+        '<h3>Share a trip</h3>' +
+        '<p class="trek-muted" style="margin:0 0 14px">Pick one of your trips. You review exactly what will be public, then submit it ' +
+          'through a GitHub issue under your own GitHub account. It appears here once it has been reviewed.</p>' +
+        '<div id="shareTripList" class="trek-muted">Loading your trips…</div>' +
+        '<div class="btn-row" style="margin-top:14px;justify-content:flex-end">' +
+          '<button class="trek-btn trek-btn--secondary" id="stCancel" type="button">Cancel</button>' +
         '</div>' +
-      '</div>';
-    document.getElementById('backdrop').addEventListener('click', function (e) { if (e.target.id === 'backdrop') closeModal(); });
+      '</div></div>';
+    onBackdrop('backdrop');
     document.getElementById('stCancel').addEventListener('click', closeModal);
 
-    Promise.all([
-      api('/trips').then(function (d) { return d.trips; }),
-      api('/trip/shares').then(function (d) { return d.shares; }).catch(function () { return []; }),
-    ])
-      .then(function (results) {
-        var trips = results[0];
-        var shares = results[1];
-        var shareByTripId = {};
-        shares.forEach(function (s) { shareByTripId[s.tripId] = s; });
-
+    api('/trips')
+      .then(function (d) {
         var box = document.getElementById('shareTripList');
         if (!box) return;
-        if (!trips || !trips.length) { box.textContent = "You don't have any trips yet."; return; }
+        var trips = d.trips || [];
+        if (!trips.length) { box.textContent = "You don't have any trips yet."; return; }
         box.innerHTML = trips.map(function (t) {
-          var share = shareByTripId[t.id];
           return '<div class="trip-pick"><span>' + esc(t.title) + '</span>' +
-            (share
-              ? '<button class="trek-btn trek-btn--secondary" data-view-suggestions="' + t.id + '" type="button">Suggestions</button>'
-              : '<button class="trek-btn trek-btn--primary" data-trip="' + t.id + '" type="button">Share</button>') +
-            '</div>';
+            '<button class="trek-btn trek-btn--primary" data-trip="' + esc(t.id) + '" type="button">Review</button></div>';
         }).join('');
         box.querySelectorAll('button[data-trip]').forEach(function (btn) {
           btn.addEventListener('click', function () {
-            var tripId = Number(btn.getAttribute('data-trip'));
-            btn.textContent = 'Sharing…'; btn.disabled = true;
-            api('/trip/share', { method: 'POST', body: { tripId: tripId } })
-              .then(function (d) {
-                closeModal();
-                d.tripId = tripId;
-                openShareResultModal(d);
-              })
-              .catch(function (e) {
-                btn.textContent = 'Share'; btn.disabled = false;
-                trek.notify('error', (e && e.message) || 'Could not share this trip.');
-              });
-          });
-        });
-        box.querySelectorAll('button[data-view-suggestions]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            openTripSuggestionsModal(Number(btn.getAttribute('data-view-suggestions')));
+            btn.textContent = 'Loading…'; btn.disabled = true;
+            api('/trip/export?tripId=' + encodeURIComponent(btn.getAttribute('data-trip')))
+              .then(openSharePreview)
+              .catch(function () { btn.textContent = 'Review'; btn.disabled = false; });
           });
         });
       })
       .catch(function () {
         var box = document.getElementById('shareTripList');
-        if (box) box.textContent = "Couldn't load your trips — try closing and reopening this.";
+        if (box) box.textContent = "Couldn't load your trips. Close this and try again.";
       });
   }
 
-  // Shown right after a successful (or already-done) share — the PR still needs a human
-  // (repo owner) to review and merge before it shows up in the browse list, so this is
-  // deliberately "here's where to watch", not "it's live now".
-  function openShareResultModal(d) {
-    modalRoot.innerHTML =
-      '<div class="modal-backdrop" id="backdrop">' +
-        '<div class="modal">' +
-          '<h3>' + (d.alreadyShared ? 'Already shared' : 'Shared!') + '</h3>' +
-          '<p class="trek-muted" style="margin:0 0 14px">' +
-            (d.alreadyShared
-              ? 'This trip already has an open share. '
-              : 'A pull request and a suggestions thread were opened just now. ') +
-            'Once the pull request is reviewed and merged, the trip appears in this ' +
-            'plugin\'s browse list for anyone to import.' +
-          '</p>' +
-          '<div class="btn-row" style="gap:8px;flex-wrap:wrap">' +
-            '<button class="trek-btn trek-btn--secondary" id="srViewPr" type="button">View pull request</button>' +
-            '<button class="trek-btn trek-btn--secondary" id="srViewSuggestions" type="button">View suggestions</button>' +
-          '</div>' +
-          '<div class="btn-row" style="margin-top:14px;justify-content:flex-end">' +
-            '<button class="trek-btn trek-btn--secondary" id="srClose" type="button">Close</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
-    document.getElementById('backdrop').addEventListener('click', function (e) { if (e.target.id === 'backdrop') closeModal(); });
-    document.getElementById('srClose').addEventListener('click', closeModal);
-    // Plain <a target="_blank"> is silently blocked — the plugin iframe's sandbox has no
-    // allow-popups — and a plain navigation would sever the trek:* bridge for the rest of this
-    // session. Route through the host instead.
-    document.getElementById('srViewPr').addEventListener('click', function () { trek.openExternal(d.prUrl); });
-    document.getElementById('srViewSuggestions').addEventListener('click', function () {
-      if (d.tripId != null) { openTripSuggestionsModal(d.tripId); }
-      else { trek.openExternal(d.discussionUrl); }
+  // The bridge has no clipboard call and the sandbox may block navigator.clipboard, so fall
+  // back to execCommand on the selected textarea, then to asking for Ctrl+C.
+  function copyFrom(textarea) {
+    function legacy() {
+      textarea.focus();
+      textarea.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      return ok;
+    }
+    var attempt = navigator.clipboard && navigator.clipboard.writeText
+      ? navigator.clipboard.writeText(textarea.value).then(function () { return true; }, legacy)
+      : Promise.resolve(legacy());
+    return attempt.then(function (ok) {
+      if (!ok) { textarea.focus(); textarea.select(); }
+      return ok;
     });
   }
 
-  // ---------------- Suggestions on a trip you shared yourself ----------------
-  function openTripSuggestionsModal(tripId) {
+  function openSharePreview(d) {
+    var trip = d.trip;
+    var grouped = groupTripBlocks(trip.blocks);
+    var placeCount = trip.blocks.filter(function (b) { return b.type === 'place'; }).length;
     modalRoot.innerHTML =
-      '<div class="modal-backdrop" id="backdrop">' +
-        '<div class="modal">' +
-          '<div class="btn-row" style="justify-content:space-between;align-items:center">' +
-            '<h3 style="margin:0">Suggestions</h3>' +
-            '<button class="icon-btn" id="sgViewOnGithub" type="button" title="Open discussion on GitHub" style="display:none">' + ICONS.upload + '</button>' +
-          '</div>' +
-          '<div id="suggestionsList" class="trek-muted">Loading…</div>' +
-          '<div class="btn-row" style="margin-top:10px">' +
-            '<input type="text" id="suggestionInput" placeholder="Add a suggestion…" maxlength="2000" style="flex:1">' +
-            '<button class="trek-btn trek-btn--primary" id="suggestionPost" type="button">Post</button>' +
-          '</div>' +
-          '<div class="btn-row" style="margin-top:14px;justify-content:flex-end">' +
-            '<button class="trek-btn trek-btn--secondary" id="sgClose" type="button">Close</button>' +
-          '</div>' +
+      '<div class="modal-backdrop" id="spBackdrop"><div class="modal" style="max-width:640px">' +
+        '<h3>Share “' + esc(trip.guide.title) + '”</h3>' +
+        '<p class="trek-muted" style="margin:0 0 10px">This is exactly what will be public: ' + placeCount + ' place' + (placeCount === 1 ? '' : 's') +
+          ' with their names, addresses and descriptions. Booking numbers, dates, times, prices and notes are left out. ' +
+          'If something here is private, like a home address, remove that place from the trip in TREK and review again.</p>' +
+        (d.trimmed !== 'none'
+          ? '<p class="trek-muted" style="margin:0 0 10px"><strong>Note:</strong> place descriptions were ' + esc(d.trimmed) + ' so the trip fits in one GitHub issue.</p>'
+          : '') +
+        '<div style="max-height:260px;overflow:auto;border:1px solid var(--border-faint);border-radius:var(--radius-md,8px);padding:4px 12px;margin-bottom:14px">' +
+          introHtml(grouped.introBlocks) + detailItineraryHtml(grouped.days, 160) +
         '</div>' +
-      '</div>';
-    document.getElementById('backdrop').addEventListener('click', function (e) { if (e.target.id === 'backdrop') closeModal(); });
-    document.getElementById('sgClose').addEventListener('click', closeModal);
+        '<label class="field-label" for="spData">Trip data for the GitHub issue</label>' +
+        '<textarea id="spData" class="trek-textarea" rows="3" readonly style="width:100%;font-family:monospace;font-size:11px"></textarea>' +
+        '<p class="trek-muted" id="spHint" style="margin:8px 0 0;font-size:12px">Open the GitHub form, paste the trip data if it is not filled in already, and submit. ' +
+          'A bot checks the trip and opens a pull request; you get a reply on the issue.</p>' +
+        '<div class="btn-row" style="margin-top:14px;justify-content:flex-end;flex-wrap:wrap;gap:8px">' +
+          '<button class="trek-btn trek-btn--secondary" id="spClose" type="button">Close</button>' +
+          '<button class="trek-btn trek-btn--secondary" id="spCopy" type="button">Copy</button>' +
+          '<button class="trek-btn trek-btn--primary" id="spOpen" type="button">' + ICONS.upload + ' Open GitHub form</button>' +
+        '</div>' +
+      '</div></div>';
+    onBackdrop('spBackdrop');
+    var textarea = document.getElementById('spData');
+    textarea.value = d.text;
+    textarea.addEventListener('focus', function () { textarea.select(); });
+    document.getElementById('spClose').addEventListener('click', closeModal);
 
-    function renderComments(comments) {
-      var box = document.getElementById('suggestionsList');
-      if (!box) return;
-      if (!comments.length) { box.innerHTML = '<div class="trek-muted">No suggestions yet — be the first.</div>'; return; }
-      box.innerHTML = comments.map(function (c) {
-        var name = c.author || 'someone';
-        return '<div class="trip-comment">' +
-          '<div class="trip-comment-avatar" style="background:' + gradientFor(name) + '">' + esc(name.slice(0, 1).toUpperCase()) + '</div>' +
-          '<div class="trip-comment-body">' +
-            '<div class="trip-comment-meta"><strong>' + esc(name) + '</strong>' +
-              (c.createdAt ? '<span class="when">' + esc(timeAgo(c.createdAt)) + '</span>' : '') +
-            '</div>' +
-            '<div class="trip-comment-text">' + esc(c.body) + '</div>' +
-          '</div>' +
-        '</div>';
-      }).join('');
-    }
-
-    api('/trip/suggestions?tripId=' + tripId)
-      .then(function (d) {
-        if (d.discussionUrl) {
-          var viewBtn = document.getElementById('sgViewOnGithub');
-          viewBtn.style.display = '';
-          viewBtn.addEventListener('click', function () { trek.openExternal(d.discussionUrl); });
-        }
-        if (!d.shared) { renderComments([]); return; }
-        if (d.needsToken) {
-          document.getElementById('suggestionsList').innerHTML =
-            '<div class="trek-muted">Set a GitHub personal access token in this plugin\'s settings to read and post suggestions.</div>';
-          return;
-        }
-        renderComments(d.comments || []);
-      })
-      .catch(function () {
-        var box = document.getElementById('suggestionsList');
-        if (box) box.textContent = "Couldn't load suggestions.";
+    function copy() {
+      return copyFrom(textarea).then(function (ok) {
+        trek.notify(ok ? 'success' : 'info', ok ? 'Trip data copied.' : 'Press Ctrl+C (or Cmd+C) to copy the selected trip data.');
+        return ok;
       });
-
-    document.getElementById('suggestionPost').addEventListener('click', function () {
-      var input = document.getElementById('suggestionInput');
-      var body = input.value.trim();
-      if (!body) return;
-      this.disabled = true;
-      api('/trip/suggestions', { method: 'POST', body: { tripId: tripId, body: body } })
-        .then(function () { return api('/trip/suggestions?tripId=' + tripId); })
-        .then(function (d) { renderComments(d.comments || []); input.value = ''; })
-        .catch(function () { trek.notify('error', 'Could not post that suggestion.'); })
-        .then(function () { document.getElementById('suggestionPost').disabled = false; });
+    }
+    document.getElementById('spCopy').addEventListener('click', copy);
+    document.getElementById('spOpen').addEventListener('click', function () {
+      var base = REPO_URL + '/issues/new?template=share-trip.yml&title=' + encodeURIComponent('Share trip: ' + trip.guide.title);
+      var full = base + '&trip=' + encodeURIComponent(d.text);
+      if (full.length <= MAX_PREFILL_URL) { trek.openExternal(full); return; }
+      // Too long to pre-fill: copy first so the user only has to paste.
+      copy().then(function () { trek.openExternal(base); });
     });
   }
 
   // ---------------- Boot ----------------
-  trek.onContext(function (ctx) {
-    state.isAdmin = !!(ctx.user && ctx.user.isAdmin);
-    render();
-  });
-  api('/me/github-pat-status').then(function (d) { state.hasGithubPat = !!d.hasToken; }).catch(function () {});
+  trek.onContext(function () { render(); });
 })();
 </script>
 <script id="leaflet-vendor-js">
