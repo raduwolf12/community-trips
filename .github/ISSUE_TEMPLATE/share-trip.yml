@@ -1,0 +1,25 @@
+name: Share a trip
+description: Add one of your TREK trips to Community Trips. Paste the trip data copied from the plugin.
+title: "Share trip: "
+labels: ["share-trip"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Open **Community Trips → Share a trip** in TREK, pick a trip, review it and press **Copy**. Then paste it below.
+        A bot checks the data and opens a pull request. Once it's merged, the trip shows up for everyone and gets a Suggestions discussion.
+  - type: textarea
+    id: trip
+    attributes:
+      label: Trip data
+      description: The JSON copied from the plugin. Don't edit it by hand.
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Before you submit
+      options:
+        - label: I reviewed this trip and it contains nothing private (no booking numbers, home address or personal notes). It will be public.
+          required: true

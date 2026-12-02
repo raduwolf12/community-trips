@@ -1,0 +1,71 @@
+name: Share trip intake
+
+# Turns a "share-trip" issue into a pull request adding marketplace/trips/<slug>.json.
+# The issue body is untrusted: it only ever reaches the script through env, never through
+# ${{ }} inside a run: block.
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  intake:
+    if: github.event.issue.state == 'open' && contains(github.event.issue.labels.*.name, 'share-trip')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: share-trip-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - id: submit
+        run: node scripts/submit-trip.mjs
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+
+      - if: steps.submit.outputs.ok != 'true'
+        run: gh issue comment "$ISSUE_NUMBER" --body-file comment.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+
+      - if: steps.submit.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          SLUG: ${{ steps.submit.outputs.slug }}
+          TITLE: ${{ steps.submit.outputs.title }}
+          UPDATED: ${{ steps.submit.outputs.updated }}
+        run: |
+          BRANCH="share-trip/issue-$ISSUE_NUMBER"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add "marketplace/trips/$SLUG.json"
+          if git diff --cached --quiet; then
+            gh issue comment "$ISSUE_NUMBER" --body "This trip is already listed exactly as submitted, so there's nothing to change."
+            exit 0
+          fi
+          VERB=$([ "$UPDATED" = "true" ] && echo "Update" || echo "Add")
+          git commit -m "$VERB community trip: $TITLE" -m "From #$ISSUE_NUMBER by @$ISSUE_AUTHOR"
+          git push --force origin "$BRANCH"
+          PR=$(gh pr list --head "$BRANCH" --state open --json url --jq '.[0].url')
+          if [ -z "$PR" ]; then
+            PR=$(gh pr create --base main --head "$BRANCH" \
+              --title "$VERB community trip: $TITLE" \
+              --body "$VERB \`marketplace/trips/$SLUG.json\`, shared by @$ISSUE_AUTHOR. Closes #$ISSUE_NUMBER.")
+          fi
+          gh issue comment "$ISSUE_NUMBER" --body "Thanks! The trip passed the checks and is waiting for review in $PR. Once it's merged it shows up in Community Trips, with a Suggestions discussion."
