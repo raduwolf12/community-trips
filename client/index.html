@@ -2326,7 +2326,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
           ? '<p class="trek-muted" style="margin:0 0 10px"><strong>Note:</strong> place descriptions were ' + esc(d.trimmed) + ' so the trip fits in one GitHub issue.</p>'
           : '') +
         '<div style="max-height:260px;overflow:auto;border:1px solid var(--border-faint);border-radius:var(--radius-md,8px);padding:4px 12px;margin-bottom:14px">' +
-          introHtml(grouped.introBlocks) + detailItineraryHtml(grouped.days, 160) +
+          (trip.guide.location ? '<div class="loc" style="margin-top:8px">' + ICONS.pin + esc(trip.guide.location) + '</div>' : '') +
+          (trip.guide.description ? '<p style="margin:8px 0;white-space:pre-wrap">' + esc(trip.guide.description) + '</p>' : '') +
+          // No truncation here: the preview must show every character that will be published.
+          introHtml(grouped.introBlocks) + detailItineraryHtml(grouped.days, Infinity) +
         '</div>' +
         '<label class="field-label" for="spData">Trip data for the GitHub issue</label>' +
         '<textarea id="spData" class="trek-textarea" rows="3" readonly style="width:100%;font-family:monospace;font-size:11px"></textarea>' +

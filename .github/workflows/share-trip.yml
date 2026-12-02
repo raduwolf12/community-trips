@@ -5,7 +5,7 @@ name: Share trip intake
 # ${{ }} inside a run: block.
 on:
   issues:
-    types: [opened, edited, labeled]
+    types: [opened, edited]
 
 permissions:
   contents: write

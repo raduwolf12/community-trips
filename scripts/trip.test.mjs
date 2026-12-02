@@ -56,6 +56,27 @@ test('indexEntry counts places and days', () => {
   assert.deepEqual([e.placeCount, e.days, e.file, e.updatedAt], [1, 1, 'trips/s.json', '2026-12-01']);
 });
 
+test('submit only lets the original author update a trip file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ct-'));
+  const out = join(dir, 'out.txt');
+  const run = (title, login) => {
+    writeFileSync(out, '');
+    const trip = { ...sample, guide: { title } };
+    execFileSync(process.execPath, [join(import.meta.dirname, 'submit-trip.mjs')], {
+      cwd: dir,
+      env: { ...process.env, TRIPS_DIR: dir, GITHUB_OUTPUT: out, ISSUE_BODY: JSON.stringify(trip), ISSUE_AUTHOR: login },
+    });
+    return readFileSync(out, 'utf8');
+  };
+  assert.match(run('Rome', 'a-b'), /ok=true[\s\S]*slug=rome-a-b/);
+  assert.match(run('Rome A', 'b'), /ok=false/); // same slug, different person
+  assert.equal(JSON.parse(readFileSync(join(dir, 'rome-a-b.json'), 'utf8')).meta.author, 'a-b');
+  assert.match(run('Rome', 'A-B'), /ok=true[\s\S]*updated=true/);
+  // Legacy files ("a TREK admin") can't be claimed by a login that happens to match the slug.
+  writeFileSync(join(dir, 'prague-in-3-days-81.json'), JSON.stringify({ ...sample, meta: { author: 'a TREK admin' } }));
+  assert.match(run('Prague in 3', 'days-81'), /ok=false/);
+});
+
 test('submit + publish scripts round-trip, keeping old index metadata', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ct-'));
   writeFileSync(join(dir, 'index.json'), JSON.stringify([{ id: 'old-trip', author: 'a TREK admin', addedAt: '2026-08-16', discussionUrl: 'https://x/discussions/3' }]));

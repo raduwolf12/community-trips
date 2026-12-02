@@ -44,6 +44,12 @@ const path = `${TRIPS_DIR}/${slug}.json`;
 const today = new Date().toISOString().slice(0, 10);
 const previous = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
 const prevMeta = (previous && previous.meta) || {};
+// Hyphens in titles and logins mean two different people can produce the same slug
+// ("Rome" by a-b and "Rome A" by b). A file is only ever updated by the person who added it.
+if (previous && String(prevMeta.author || '').toLowerCase() !== login.toLowerCase()) {
+  fail(['Another trip already uses this name. Change the trip title in TREK, then copy it again.']);
+  process.exit(0);
+}
 
 trip.meta = {
   author: login,
