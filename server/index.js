@@ -67,13 +67,16 @@ const coord = (...vals) => vals.find((v) => typeof v === 'number' && Number.isFi
 // Place rows mirror TREK's DB row with undocumented field names; probe the plausible synonyms.
 // Only public, place-level fields are copied: never notes, prices, times or booking data.
 function placeData(p) {
+  let lat = coord(p.lat, p.latitude);
+  let lon = coord(p.lon, p.lng, p.longitude);
+  if (lat === 0 && lon === 0) lat = lon = null; // missing coordinates stored as 0,0
   return {
     name: str(p.name || p.title, 200),
     category: normalizeCategory(p.category || p.category_name),
     description: str(p.description, 2000),
     address: str(p.address, 500),
-    lat: coord(p.lat, p.latitude),
-    lon: coord(p.lon, p.lng, p.longitude),
+    lat,
+    lon,
     tips: [],
   };
 }
@@ -210,6 +213,7 @@ function importItems(payload) {
 // documented, so send every plausible spelling (same as Featured Guides).
 function placeCreateInput(p) {
   const input = { name: str(p.name, 200), description: str(p.description, 2000) || undefined, address: str(p.address, 500) || undefined };
+  if (p.lat === 0 && p.lon === 0) return input; // missing coordinates stored as 0,0
   if (typeof p.lat === 'number') { input.lat = p.lat; input.latitude = p.lat; }
   if (typeof p.lon === 'number') { input.lon = p.lon; input.lng = p.lon; input.longitude = p.lon; }
   return input;

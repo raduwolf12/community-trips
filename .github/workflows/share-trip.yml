@@ -11,6 +11,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  actions: write
 
 jobs:
   intake:
@@ -49,6 +50,8 @@ jobs:
           SLUG: ${{ steps.submit.outputs.slug }}
           TITLE: ${{ steps.submit.outputs.title }}
           UPDATED: ${{ steps.submit.outputs.updated }}
+          TRUSTED: ${{ steps.submit.outputs.trusted }}
+          AUTO_MERGE_TRUSTED: ${{ vars.AUTO_MERGE_TRUSTED }}
         run: |
           BRANCH="share-trip/issue-$ISSUE_NUMBER"
           git config user.name "github-actions[bot]"
@@ -68,4 +71,13 @@ jobs:
               --title "$VERB community trip: $TITLE" \
               --body "$VERB \`marketplace/trips/$SLUG.json\`, shared by @$ISSUE_AUTHOR. Closes #$ISSUE_NUMBER.")
           fi
-          gh issue comment "$ISSUE_NUMBER" --body "Thanks! The trip passed the checks and is waiting for review in $PR. Once it's merged it shows up in Community Trips, with a Suggestions discussion."
+          # Returning authors (a trip already merged) skip the wait. Set the repo variable
+          # AUTO_MERGE_TRUSTED to "false" to review every submission by hand.
+          if [ "$TRUSTED" = "true" ] && [ "$AUTO_MERGE_TRUSTED" != "false" ]; then
+            gh pr merge "$PR" --squash --delete-branch
+            # A merge made with GITHUB_TOKEN doesn't fire push workflows; dispatch is allowed.
+            gh workflow run publish-trips.yml --ref main
+            gh issue comment "$ISSUE_NUMBER" --body "Thanks! The trip passed the checks and was published right away, since you've shared before. It shows up in Community Trips within a few minutes."
+          else
+            gh issue comment "$ISSUE_NUMBER" --body "Thanks! The trip passed the checks and is waiting for review in $PR. Once it's merged it shows up in Community Trips, with a Suggestions discussion."
+          fi

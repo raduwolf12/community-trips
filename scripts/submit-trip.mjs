@@ -1,7 +1,7 @@
 // Run by .github/workflows/share-trip.yml on a "share-trip" issue. Reads the issue from env
 // (never interpolated into a shell), writes marketplace/trips/<slug>.json, and reports back
 // through $GITHUB_OUTPUT plus comment.md (the reply posted on the issue when it fails).
-import { readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, appendFileSync, readdirSync } from 'node:fs';
 import { extractTripJson, normalizeTrip, tripSlug } from './lib/trip.mjs';
 
 const TRIPS_DIR = process.env.TRIPS_DIR || 'marketplace/trips';
@@ -51,6 +51,18 @@ if (previous && String(prevMeta.author || '').toLowerCase() !== login.toLowerCas
   process.exit(0);
 }
 
+// Someone with a trip already merged (the checkout is main) is trusted: the intake workflow
+// merges their submission straight away instead of waiting for a maintainer.
+const trusted = readdirSync(TRIPS_DIR).some((f) => {
+  if (!f.endsWith('.json') || f === 'index.json') return false;
+  try {
+    const author = (JSON.parse(readFileSync(`${TRIPS_DIR}/${f}`, 'utf8')).meta || {}).author;
+    return String(author || '').toLowerCase() === login.toLowerCase();
+  } catch {
+    return false;
+  }
+});
+
 trip.meta = {
   author: login,
   addedAt: prevMeta.addedAt || today,
@@ -64,3 +76,4 @@ output('ok', 'true');
 output('slug', slug);
 output('title', trip.guide.title);
 output('updated', previous ? 'true' : 'false');
+output('trusted', trusted ? 'true' : 'false');

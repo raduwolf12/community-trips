@@ -1,0 +1,42 @@
+name: Sync suggestions
+
+# Copies each trip's discussion comments into marketplace/comments/ so the plugin can show
+# them without a GitHub token. Runs on every comment change, plus a schedule as a backstop.
+on:
+  discussion_comment:
+    types: [created, edited, deleted]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  discussions: read
+
+concurrency:
+  group: marketplace-writes
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: node scripts/sync-comments.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - run: |
+          git add marketplace/comments/
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync trip suggestions"
+          git pull --rebase origin main
+          git push

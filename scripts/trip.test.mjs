@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { normalizeTrip, extractTripJson, tripSlug, indexEntry } from './lib/trip.mjs';
+import { normalizeTrip, extractTripJson, tripSlug, indexEntry, shapeComments } from './lib/trip.mjs';
 
 const sample = {
   guide: { title: 'Prague in 3 Days', location: 'Prague' },
@@ -34,6 +34,8 @@ test('normalizeTrip rejects bad input', () => {
   const bad = normalizeTrip({ guide: { title: 'x' }, blocks: [{ type: 'place', data: { name: 'a', lat: 999, lon: '1' } }] });
   assert.equal(bad.trip.blocks[0].data.lat, null);
   assert.equal(bad.trip.blocks[0].data.lon, null);
+  const zero = normalizeTrip({ guide: { title: 'x' }, blocks: [{ type: 'place', data: { name: 'a', lat: 0, lon: 0 } }, { type: 'place', data: { name: 'b', lat: 0, lon: 12.5 } }] });
+  assert.deepEqual(zero.trip.blocks.map((b) => [b.data.lat, b.data.lon]), [[null, null], [0, 12.5]]);
 });
 
 test('extractTripJson reads the issue form fence and plain JSON', () => {
@@ -68,10 +70,11 @@ test('submit only lets the original author update a trip file', () => {
     });
     return readFileSync(out, 'utf8');
   };
-  assert.match(run('Rome', 'a-b'), /ok=true[\s\S]*slug=rome-a-b/);
+  assert.match(run('Rome', 'a-b'), /ok=true[\s\S]*slug=rome-a-b[\s\S]*trusted=false/); // first trip: needs review
   assert.match(run('Rome A', 'b'), /ok=false/); // same slug, different person
   assert.equal(JSON.parse(readFileSync(join(dir, 'rome-a-b.json'), 'utf8')).meta.author, 'a-b');
-  assert.match(run('Rome', 'A-B'), /ok=true[\s\S]*updated=true/);
+  assert.match(run('Rome', 'A-B'), /ok=true[\s\S]*updated=true[\s\S]*trusted=true/);
+  assert.match(run('Paris', 'a-b'), /ok=true[\s\S]*updated=false[\s\S]*trusted=true/); // new trip, known author
   // Legacy files ("a TREK admin") can't be claimed by a login that happens to match the slug.
   writeFileSync(join(dir, 'prague-in-3-days-81.json'), JSON.stringify({ ...sample, meta: { author: 'a TREK admin' } }));
   assert.match(run('Prague in 3', 'days-81'), /ok=false/);
@@ -97,4 +100,19 @@ test('submit + publish scripts round-trip, keeping old index metadata', () => {
   const old = index.find((e) => e.id === 'old-trip');
   assert.equal(old.discussionUrl, 'https://x/discussions/3');
   assert.equal(old.author, 'a TREK admin');
+});
+
+test('shapeComments drops hidden comments and keeps the public fields', () => {
+  const out = shapeComments('https://x/discussions/3', {
+    comments: { nodes: [
+      { body: 'Go early', createdAt: '2026-12-01T10:00:00Z', url: 'https://x/c1', isMinimized: false, author: { login: 'ann' }, extra: 'drop' },
+      { body: 'spam', isMinimized: true, author: { login: 'bot' } },
+      { body: 'From a deleted user', author: null },
+      { body: '   ', author: { login: 'empty' } },
+    ] },
+  });
+  assert.equal(out.count, 2);
+  assert.deepEqual(out.comments[0], { author: 'ann', body: 'Go early', createdAt: '2026-12-01T10:00:00Z', url: 'https://x/c1' });
+  assert.equal(out.comments[1].author, 'ghost');
+  assert.deepEqual(shapeComments('u', null), { discussionUrl: 'u', count: 0, comments: [] });
 });

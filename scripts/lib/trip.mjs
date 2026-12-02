@@ -30,14 +30,17 @@ function normalizeBlock(b) {
       if (!name) return null;
       const category = CATEGORIES.includes(d.category) ? d.category : null;
       const tips = Array.isArray(d.tips) ? d.tips.map((t) => str(t, 300)).filter(Boolean).slice(0, 20) : [];
+      let lat = num(d.lat, -90, 90);
+      let lon = num(d.lon, -180, 180);
+      if (lat === 0 && lon === 0) lat = lon = null; // 0,0 is how missing coordinates arrive, never a real place
       return {
         type: 'place',
         data: {
           name, category,
           description: str(d.description, 2000),
           address: str(d.address, 500),
-          lat: num(d.lat, -90, 90),
-          lon: num(d.lon, -180, 180),
+          lat,
+          lon,
           tips,
         },
       };
@@ -130,4 +133,22 @@ export function indexEntry(slug, trip) {
 // Newest first, matching what the plugin's browse list expects.
 export function buildIndex(entries) {
   return entries.slice().sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')) || a.id.localeCompare(b.id));
+}
+
+// Shapes a discussion's GraphQL comments into the public marketplace/comments/<slug>.json the
+// plugin reads (it has no GitHub token, so it can't query discussions itself). Hidden
+// (minimized) comments are dropped; replies stay on GitHub, reachable via the Discuss link.
+export const MAX_COMMENTS = 50;
+export function shapeComments(discussionUrl, discussion) {
+  const conn = (discussion && discussion.comments) || {};
+  const comments = (conn.nodes || [])
+    .filter((c) => c && !c.isMinimized && str(c.body, 2000))
+    .slice(-MAX_COMMENTS)
+    .map((c) => ({
+      author: (c.author && str(c.author.login, 80)) || 'ghost',
+      body: str(c.body, 2000),
+      createdAt: str(c.createdAt, 40),
+      url: str(c.url, 300),
+    }));
+  return { discussionUrl, count: comments.length, comments };
 }

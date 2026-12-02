@@ -11,7 +11,7 @@
   "permissions": [
     "http:outbound",
     "http:outbound:raw.githubusercontent.com",
-    "http:outbound:basemaps.cartocdn.com",
+    "http:outbound:a.tile.openstreetmap.fr",
     "db:read:trips",
     "db:create:trips",
     "db:write:places",
@@ -23,6 +23,6 @@
   "icon": "Users",
   "egress": [
     "raw.githubusercontent.com",
-    "basemaps.cartocdn.com"
+    "a.tile.openstreetmap.fr"
   ]
 }

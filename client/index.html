@@ -1704,6 +1704,16 @@ svg.leaflet-image-layer.leaflet-interactive path {
     .guide-map { height: 420px; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border-faint); }
     @media (min-width: 900px) { .guide-map { height: min(72vh, 640px); } }
     @media (max-width: 899px) { .guide-map { height: 320px; } }
+    /* No dark tile set from this provider: invert the light one for dark mode. */
+    .map-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+    .trip-comment { display: flex; gap: 10px; margin-bottom: 12px; }
+    .trip-comment-avatar { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: flex;
+      align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 700; margin-top: 1px; }
+    .trip-comment-body { flex: 1; min-width: 0; }
+    .trip-comment-meta { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+    .trip-comment-meta strong { font-size: 13px; }
+    .trip-comment-meta .when { font-size: 11px; color: var(--text-muted); }
+    .trip-comment-text { font-size: 13px; margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
     .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg-card); color: var(--text-primary); }
     .leaflet-popup-content { margin: 10px 12px; font: inherit; }
     .leaflet-popup-content .map-popup-name { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
@@ -1805,19 +1815,20 @@ svg.leaflet-image-layer.leaflet-interactive path {
   // head and the JS bundled at the very end of the body). Ported from the sister Featured
   // Guides plugin's guide map, adapted to this
   // plugin's flat {name, category, lat, lon} place shape instead of a block-editor's places. ----
-  var MAP_TILE_URL_LIGHT = 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-  var MAP_TILE_URL_DARK = 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-  var MAP_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  // CARTO's basemaps started requiring an API key, and OSM's own servers block requests without
+  // a Referer (the sandboxed frame sends none). OSM France's HOT tiles accept both, keyless.
+  var MAP_TILE_URL = 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png';
+  var MAP_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; tiles <a href="https://www.hotosm.org/">HOT</a>, hosted by <a href="https://openstreetmap.fr/">OSM France</a>';
 
-  var _CartoTileLayerClass = null;
-  function CartoTileLayer(url, opts) {
-    if (!_CartoTileLayerClass) {
+  var _FetchTileLayerClass = null;
+  function FetchTileLayer(url, opts) {
+    if (!_FetchTileLayerClass) {
       // The sandboxed iframe's CSP allows img-src only 'self'/data:/blob: — a plain Leaflet tile
-      // <img src="https://basemaps.cartocdn.com/..."> would just be blocked. fetch() to that same
+      // <img src="https://a.tile.openstreetmap.fr/..."> would just be blocked. fetch() to that same
       // host IS allowed (connect-src includes every granted http:outbound host), so this loader
       // fetches each tile itself and hands Leaflet a blob: URL instead of setting an external URL
       // directly on an <img>.
-      _CartoTileLayerClass = L.TileLayer.extend({
+      _FetchTileLayerClass = L.TileLayer.extend({
         createTile: function (coords, done) {
           var img = document.createElement('img');
           img.alt = '';
@@ -1829,12 +1840,13 @@ svg.leaflet-image-layer.leaflet-interactive path {
         },
       });
     }
-    return new _CartoTileLayerClass(url, opts);
+    return new _FetchTileLayerClass(url, opts);
   }
 
   function mappablePlaces(places) {
     return (places || []).filter(function (p) {
-      return typeof p.lat === 'number' && isFinite(p.lat) && typeof p.lon === 'number' && isFinite(p.lon);
+      return typeof p.lat === 'number' && isFinite(p.lat) && typeof p.lon === 'number' && isFinite(p.lon) &&
+        !(p.lat === 0 && p.lon === 0); // 0,0 means "no coordinates" in older shared trips
     });
   }
 
@@ -1857,8 +1869,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
     var dark = document.documentElement.getAttribute('data-theme') === 'dark';
     var map = L.map(container, { attributionControl: true });
     tripMapState.map = map;
-    CartoTileLayer(dark ? MAP_TILE_URL_DARK : MAP_TILE_URL_LIGHT, {
-      attribution: MAP_ATTRIBUTION, maxZoom: 18, detectRetina: true,
+    if (dark) container.classList.add('map-dark');
+    FetchTileLayer(MAP_TILE_URL, {
+      attribution: MAP_ATTRIBUTION, maxZoom: 19,
     }).addTo(map);
     // Leaflet's normal tile lifecycle expects a plain <img src>; ours also owns a blob: URL that
     // must be freed once a tile scrolls out of view, or repeated pan/zoom leaks memory.
@@ -2200,10 +2213,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
               '<h3>Map</h3><div class="guide-map" id="tdMap"></div>' +
             '</div>' +
             '<div class="trip-detail-section">' +
-              '<h3 style="display:flex;align-items:center;gap:6px">' + ICONS.message + ' Suggestions</h3>' +
+              '<h3 style="display:flex;align-items:center;gap:6px">' + ICONS.message + ' <span id="tdCommentCount">Suggestions</span></h3>' +
               (entry.discussionUrl
-                ? '<p class="trek-muted" style="margin:0 0 12px">Been here, or planning to go? Suggestions for this trip are collected in its GitHub discussion.</p>' +
-                  '<button class="trek-btn trek-btn--secondary" id="tdDiscuss" type="button">' + ICONS.message + ' Discuss on GitHub</button>'
+                ? '<div id="tdComments" class="trek-muted" style="margin:0 0 12px">Loading…</div>' +
+                  '<button class="trek-btn trek-btn--secondary" id="tdDiscuss" type="button">' + ICONS.message + ' Add a suggestion on GitHub</button>'
                 : '<p class="trek-muted" style="margin:0">The discussion for this trip opens once it is published.</p>') +
             '</div>' +
           '</div>' +
@@ -2215,6 +2228,30 @@ svg.leaflet-image-layer.leaflet-interactive path {
     if (entry.discussionUrl) {
       // The sandbox has no allow-popups; only the host can open a new tab.
       document.getElementById('tdDiscuss').addEventListener('click', function () { trek.openExternal(entry.discussionUrl); });
+      // A copy of the discussion kept in the repo by the Sync suggestions Action (no token
+      // needed). A 404 just means nobody has commented yet.
+      var commentsEl = document.getElementById('tdComments');
+      fetchMarketplaceJson('comments/' + encodeURIComponent(marketplaceEntryKey(entry)) + '.json', 'suggestions')
+        .catch(function () { return { comments: [] }; })
+        .then(function (d) {
+          var comments = Array.isArray(d.comments) ? d.comments : [];
+          if (comments.length) document.getElementById('tdCommentCount').textContent = 'Suggestions (' + comments.length + ')';
+          commentsEl.className = '';
+          commentsEl.innerHTML = comments.length
+            ? comments.map(function (c) {
+                var name = String(c.author || 'someone');
+                return '<div class="trip-comment">' +
+                  '<div class="trip-comment-avatar" style="background:' + gradientFor(name) + '">' + esc(name.slice(0, 1).toUpperCase()) + '</div>' +
+                  '<div class="trip-comment-body">' +
+                    '<div class="trip-comment-meta"><strong>' + esc(name) + '</strong>' +
+                      (c.createdAt ? '<span class="when">' + esc(String(c.createdAt).slice(0, 10)) + '</span>' : '') +
+                    '</div>' +
+                    '<div class="trip-comment-text">' + esc(c.body) + '</div>' +
+                  '</div>' +
+                '</div>';
+              }).join('')
+            : '<p class="trek-muted" style="margin:0">No suggestions yet. Been here, or planning to go? Be the first.</p>';
+        });
     }
 
     fetchMarketplaceJson(entry.file, entry.title)

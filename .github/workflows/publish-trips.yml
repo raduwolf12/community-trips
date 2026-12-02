@@ -15,7 +15,7 @@ permissions:
   discussions: write
 
 concurrency:
-  group: publish-trips
+  group: marketplace-writes
 
 jobs:
   publish:
